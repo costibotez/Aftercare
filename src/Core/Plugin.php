@@ -5,6 +5,7 @@ use Aftercare\Admin\AdminBar;
 use Aftercare\Admin\DashboardWidget;
 use Aftercare\Admin\Menu;
 use Aftercare\Admin\Onboarding;
+use Aftercare\Admin\ReviewRequest;
 use Aftercare\Admin\SiteHealth;
 use Aftercare\Errors\AvailabilityCheck;
 use Aftercare\Incidents\Repository as IncidentRepository;
@@ -76,6 +77,7 @@ final class Plugin {
 		if ( is_admin() ) {
 			( new Menu() )->register();
 			( new Onboarding() )->register();
+			( new ReviewRequest() )->register();
 			( new DashboardWidget() )->register();
 			( new SiteHealth() )->register();
 		}

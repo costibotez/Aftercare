@@ -1,6 +1,7 @@
 <?php
 namespace Aftercare\Core;
 
+use Aftercare\Admin\ReviewRequest;
 use Aftercare\Ledger\Listeners;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -21,6 +22,7 @@ final class Activator {
 		}
 
 		Listeners::snapshot_plugin_versions();
+		ReviewRequest::record_activation();
 		Cron::schedule();
 	}
 

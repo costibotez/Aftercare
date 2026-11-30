@@ -116,6 +116,10 @@ Yes. `wp aftercare run` executes the full daily pipeline (CrUX pull, RUM aggrega
 
 == Changelog ==
 
+= Unreleased =
+* New: a "Leave a review" link in the plugin's row on the Plugins screen and in the footer of Aftercare screens
+* New: after two weeks of use, a dismissible notice on Aftercare screens invites administrators to review the plugin on WordPress.org. "Maybe later" hides it for 30 days; "Leave a review" and "I already did" hide it for good
+
 = 1.1.1 =
 Security and robustness release from an audit of 1.1.0.
 

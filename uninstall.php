@@ -28,6 +28,8 @@ delete_option( 'aftercare_cron_last_run' );
 delete_option( 'aftercare_plugin_versions' );
 delete_option( 'aftercare_rum_buffer' ); // Buffer option used up to 1.1.0.
 delete_option( 'aftercare_onboarding_dismissed' );
+delete_option( 'aftercare_activated_at' );
+delete_option( 'aftercare_review_request' );
 delete_option( 'aftercare_lab_last_error' );
 delete_option( 'aftercare_lab_last_success' );
 delete_option( 'aftercare_lab_pending' );
