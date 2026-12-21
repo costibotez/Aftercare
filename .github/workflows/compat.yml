@@ -22,6 +22,10 @@ jobs:
     runs-on: ubuntu-latest
     # Nightly builds are pre-release, so they warn early without blocking.
     continue-on-error: ${{ matrix.wp == 'nightly' }}
+    outputs:
+      latest81: ${{ steps.passed.outputs.latest81 }}
+      latest84: ${{ steps.passed.outputs.latest84 }}
+      nightly: ${{ steps.passed.outputs.nightly }}
     strategy:
       fail-fast: false
       matrix:
@@ -91,19 +95,74 @@ jobs:
           DB_HOST: 127.0.0.1
         run: bash bin/compat-test.sh "$RUNNER_TEMP/wp/wordpress" dist/aftercare.*.zip
 
-      - name: Check the Tested up to header
-        if: matrix.wp == 'latest' && matrix.php == '8.4'
+      - name: Record successful checks
+        id: passed
         env:
-          SCHEDULED: ${{ github.event_name == 'schedule' }}
+          WP: ${{ matrix.wp }}
+          PHP_VERSION: ${{ matrix.php }}
         run: |
-          LATEST="$( curl -fsSL https://api.wordpress.org/core/version-check/1.7/ | php -r '$d = json_decode( stream_get_contents( STDIN ), true ); echo implode( ".", array_slice( explode( ".", $d["offers"][0]["current"] ), 0, 2 ) );' )"
-          TESTED="$( sed -nE 's/^Tested up to:[[:space:]]*([0-9.]+).*/\1/p' readme.txt )"
-          echo "Latest WordPress: $LATEST. readme.txt Tested up to: $TESTED."
-          if [ "$( printf '%s\n%s\n' "$TESTED" "$LATEST" | sort -V | tail -1 )" != "$TESTED" ]; then
-            MSG="WordPress $LATEST passed these checks. Update Tested up to in readme.txt from $TESTED to $LATEST."
-            if [ "$SCHEDULED" = true ]; then
-              echo "::error::$MSG"
-              exit 1
-            fi
-            echo "::warning::$MSG"
+          if [[ "$WP" == latest ]]; then
+            version=$(php -r 'require $argv[1]; echo $wp_version;' "$RUNNER_TEMP/wp/wordpress/wp-includes/version.php")
+            [[ "$version" =~ ^([0-9]+\.[0-9]+)(\.[0-9]+)?$ ]]
+            echo "latest${PHP_VERSION//./}=$version" >> "$GITHUB_OUTPUT"
+          elif [[ "$WP" == nightly ]]; then
+            echo "nightly=passed" >> "$GITHUB_OUTPUT"
           fi
+
+  propose-header:
+    needs: compat
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.compat.outputs.nightly == 'passed'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Propose a newer tested WordPress version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WP81: ${{ needs.compat.outputs.latest81 }}
+          WP84: ${{ needs.compat.outputs.latest84 }}
+        run: |
+          set -euo pipefail
+          if [[ "$WP81" != "$WP84" || ! "$WP81" =~ ^([0-9]+\.[0-9]+)(\.[0-9]+)?$ ]]; then
+            echo "::error::Expected the same stable WordPress version on both PHP versions."
+            exit 1
+          fi
+          latest=${BASH_REMATCH[1]}
+          tested=$(sed -nE 's/^Tested up to:[[:space:]]*([0-9.]+)[[:space:]]*$/\1/p' readme.txt)
+          [[ "$tested" =~ ^[0-9]+\.[0-9]+$ ]]
+          if [[ "$(printf '%s\n%s\n' "$tested" "$latest" | sort -V | tail -1)" == "$tested" ]]; then
+            echo "Already tested up to $tested."
+            exit 0
+          fi
+          branch="automation/tested-up-to-$latest"
+          open=$(gh pr list --base main --head "$branch" --state open --json number --jq 'length')
+          if [[ "$open" != 0 ]]; then
+            echo "A pull request for $latest is already open."
+            exit 0
+          fi
+          gh auth setup-git
+          if [[ "$(git ls-remote origin refs/heads/main | cut -f1)" != "$GITHUB_SHA" ]]; then
+            echo "Main has changed since testing. Skipping this run."
+            exit 0
+          fi
+          title="Declare compatibility with WordPress $latest"
+          sed -i "s/^Tested up to:.*/Tested up to: $latest/" readme.txt
+          git switch -c "$branch"
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "$title" -- readme.txt
+          # Retry a blocked PR creation only if the remote tree is identical.
+          if [[ -n "$(git ls-remote origin "refs/heads/$branch")" ]]; then
+            git fetch origin "refs/heads/$branch"
+            git diff --exit-code HEAD FETCH_HEAD
+          else
+            git push origin "HEAD:refs/heads/$branch"
+          fi
+          gh pr create --base main --head "$branch" --title "$title" \
+            --body "All compatibility checks passed, including WordPress $WP81 on PHP 8.1 and 8.4. Changes only the readme header from $tested to $latest. [View run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)." || {
+              echo "::error::Could not create the pull request. Check Actions permissions for pull request creation."
+              exit 1
+            }
